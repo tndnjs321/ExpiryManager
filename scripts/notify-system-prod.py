@@ -1,4 +1,5 @@
 """Owner-only operational notifications; no tokens or raw errors in logs."""
+import base64
 import datetime as dt
 import json
 import os
@@ -94,6 +95,21 @@ def message(mode, store):
     return title, body
 
 
+def record_notice(kind, event_key, title, body):
+    """Best-effort history recording, independent of push delivery."""
+    try:
+        encoded = [base64.b64encode(v.encode("utf-8")).decode("ascii")
+                   for v in (event_key, kind, title, body)]
+        args = ", ".join("convert_from(decode('%s','base64'),'UTF8')" % v for v in encoded)
+        if notify["db"]("SELECT bakery.record_owner_system_notice(" + args + ");") != "t":
+            raise RuntimeError("Unexpected history response")
+        print("App system notice recorded", flush=True)
+        return True
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        print("::warning::App system notice recording failed", flush=True)
+        return False
+
+
 def send(row, title, body, token):
     payload = {"message": {
         "token": row["fcm_token"],
@@ -128,10 +144,13 @@ def main():
         print("Repeated scheduled failure suppressed within current hour", flush=True)
         return 0
     token = os.environ.pop("FCM_ACCESS_TOKEN", "")
-    if not token:
-        raise RuntimeError("Missing access token")
     # Do not pass GitHub API credentials to psql.
     notify["DB_ENV"].pop("GH_TOKEN", None)
+    title, body = message(mode, "b405e564-1c15-4afa-beeb-2e7585fc5a02")
+    event_key = os.environ["GITHUB_RUN_ID"] + ":" + os.environ["GITHUB_RUN_ATTEMPT"]
+    record_notice(mode, event_key, title, body)
+    if not token:
+        raise RuntimeError("Missing access token")
     rows = owner_devices()
     seen = set()
     sent = failed = skipped = unregistered = 0

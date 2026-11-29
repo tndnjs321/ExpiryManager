@@ -191,6 +191,15 @@ def cleanup_history(dry_run=True):
             if type(part.get(key)) is not int or part[key] < 0:
                 raise RuntimeError("Unexpected cleanup count")
             data[key] = part[key]
+    # Independent transaction: a history cleanup error does not undo existing retention.
+    try:
+        app = json.loads(db(f"SELECT bakery.cleanup_app_notification_history({sql_mode});"))
+        if (not isinstance(app, dict) or app.get("dry_run") is not dry_run
+                or type(app.get("notices")) is not int or app["notices"] < 0):
+            raise RuntimeError("Invalid app history cleanup result")
+        data["app_notices"] = app["notices"]
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        print("::warning::App notification history cleanup failed", flush=True)
     print(("Cleanup preview: " if dry_run else "Cleanup committed: ") + json.dumps(data), flush=True)
     return 0
 

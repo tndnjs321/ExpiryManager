@@ -113,17 +113,25 @@ def deliver(key, token):
     results = []
     system = None
     rows = []
-    if token:
+    try:
+        # Credentials were removed from os.environ before loading these modules.
+        system = runpy.run_path(str(pathlib.Path(__file__).with_name("notify-system-prod.py")))
+        system["notify"]["validate_environment"]()
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        system = None
+        print("Owner system initialization failed", flush=True)
+    if system is not None:
+        for alert in alerts:
+            system["record_notice"]("monitor", alert["event_id"], alert["title"], alert["body"])
+    devices_ready = False
+    if token and system is not None:
         try:
-            # Credentials were removed from os.environ before loading these modules.
-            system = runpy.run_path(str(pathlib.Path(__file__).with_name("notify-system-prod.py")))
-            system["notify"]["validate_environment"]()
             rows = system["owner_devices"]()
+            devices_ready = True
         except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-            system = None
             print("Owner device lookup failed", flush=True)
     for alert in alerts:
-        if not token or system is None:
+        if not token or not devices_ready:
             status = "failed"
         else:
             sent = failed = unknown = 0
